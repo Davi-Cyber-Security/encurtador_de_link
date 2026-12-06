@@ -48,7 +48,16 @@ console.log('\n--- TESTES DA HASHTABLE ---\n');
 // 1. Estado inicial
 verificar(tabela.isEmpty(), 'A tabela começa vazia.');
 verificar(tabela.size() === 0, 'O tamanho inicial é zero.');
-verificar(tabela.getOccupancyReport().length === 32, 'Existem 32 buckets.');
+verificar(tabela.getOccupancyReport().buckets.length === 32, 'Existem 32 buckets.');
+
+const relatorioInicial = tabela.getOccupancyReport();
+
+verificar(relatorioInicial.capacity === 32, 'A capacidade é 32.');
+verificar(relatorioInicial.totalElements === 0, 'Não existem elementos inicialmente.');
+verificar(relatorioInicial.occupiedBuckets === 0, 'Todos os buckets começam vazios.');
+verificar(relatorioInicial.emptyBuckets === 32, 'Existem 32 buckets vazios.');
+verificar(relatorioInicial.maxChainLength === 0, 'A maior cadeia começa em zero.');
+verificar(relatorioInicial.loadFactor === 0, 'O fator de carga começa em zero.');
 
 // 2. Inserção e busca
 const link1 = criarLink('link1');
@@ -107,8 +116,16 @@ for (const chave of chavesInseridas) {
   tabelaColisoes.insert(chave, criarLink(chave));
 }
 
+const relatorioColisoes = tabelaColisoes.getOccupancyReport();
+
+verificar(relatorioColisoes.totalElements === 3, 'Relatório identifica três elementos.');
+verificar(relatorioColisoes.occupiedBuckets === 1, 'Relatório identifica um bucket ocupado.');
+verificar(relatorioColisoes.emptyBuckets === 31, 'Relatório identifica 31 buckets vazios.');
+verificar(relatorioColisoes.maxChainLength === 3, 'Relatório identifica cadeia de tamanho três.');
+verificar(relatorioColisoes.loadFactor === 3 / 32, 'Relatório calcula corretamente o fator de carga.');
+
 verificar(
-  tabelaColisoes.getOccupancyReport()[indiceColisao] === 3,
+  tabelaColisoes.getOccupancyReport().buckets[indiceColisao] === 3,
   'Três elementos foram armazenados no mesmo bucket.'
 );
 verificar(
@@ -135,7 +152,7 @@ for (const chave of chavesInseridas) {
 
 verificar(
   tabelaColisoes.size() === 3 &&
-    tabelaColisoes.getOccupancyReport()[indiceColisao] === 3,
+    tabelaColisoes.getOccupancyReport().buckets[indiceColisao] === 3,
   'Atualizar chaves colidentes não altera o tamanho ou a ocupação.'
 );
 for (const chave of chavesInseridas) {
@@ -173,7 +190,7 @@ verificar(
 );
 
 verificar(
-  tabelaColisoes.getOccupancyReport()[indiceColisao] === 0 &&
+  tabelaColisoes.getOccupancyReport().buckets[indiceColisao] === 0 &&
     tabelaColisoes.isEmpty(),
   'O bucket fica vazio após as três remoções.'
 );
