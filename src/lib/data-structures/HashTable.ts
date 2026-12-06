@@ -58,20 +58,26 @@ export class HashTable {
     const index = this.getIndex(key);
     let current = this.buckets[index];
 
-    // Verifica se a chave já existe na lista.
+    let previous: HashNode<Link> | null = null;
+
     while (current !== null) {
       if (current.key === key) {
         current.value = value;
         return;
       }
 
+      previous = current;
       current = current.next;
     }
 
-    // Insere um novo nó no início da lista do bucket.
-    const newNode = new HashNode(key, value, this.buckets[index]);
+    const newNode = new HashNode(key, value);
 
-    this.buckets[index] = newNode;
+    if (previous === null) {
+      this.buckets[index] = newNode;
+    } else {
+      previous.next = newNode;
+    }
+
     this.count++;
   }
 
@@ -127,7 +133,6 @@ export class HashTable {
 
     return false;
   }
-
 
   /**
    * Retorna a estrutura de cada bucket e suas respectivas chaves.

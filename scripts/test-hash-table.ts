@@ -9,6 +9,18 @@ function verificar(condicao: boolean, mensagem: string): void {
   console.log(`OK: ${mensagem}`);
 }
 
+function verificarErro(operacao: () => void, mensagem: string): void {
+  let erro: unknown;
+
+  try {
+    operacao();
+  } catch (capturado) {
+    erro = capturado;
+  }
+
+  verificar(erro instanceof Error, mensagem);
+}
+
 function criarLink(codigo: string): Link {
   return {
     originalUrl: `https://exemplo.com/${codigo}`,
@@ -64,7 +76,7 @@ verificar(
   'A chave existente recebe o novo valor.'
 );
 
-// 4. Encontrar três chaves que colidem
+// 4. Encontrar quatro chaves que colidem
 const chavesPorBucket: string[][] = Array.from({ length: 32 }, () => []);
 
 let chavesColisao: string[] = [];
@@ -76,7 +88,7 @@ for (let i = 0; i < 10000; i++) {
 
   chavesPorBucket[indice].push(chave);
 
-  if (chavesPorBucket[indice].length === 3) {
+  if (chavesPorBucket[indice].length === 4) {
     chavesColisao = chavesPorBucket[indice];
     indiceColisao = indice;
     break;
@@ -84,37 +96,85 @@ for (let i = 0; i < 10000; i++) {
 }
 
 verificar(
-  chavesColisao.length === 3,
-  'Foram encontradas três chaves para testar colisões.'
+  chavesColisao.length === 4,
+  'Foram encontradas quatro chaves para testar colisões.'
 );
 
-for (const chave of chavesColisao) {
-  tabela.insert(chave, criarLink(chave));
+const tabelaColisoes = new HashTable();
+const chavesInseridas = chavesColisao.slice(0, 3);
+
+for (const chave of chavesInseridas) {
+  tabelaColisoes.insert(chave, criarLink(chave));
 }
 
 verificar(
-  tabela.getOccupancyReport()[indiceColisao] === 3,
+  tabelaColisoes.getOccupancyReport()[indiceColisao] === 3,
   'Três elementos foram armazenados no mesmo bucket.'
 );
-
-// 5. Remoção do primeiro, do meio e do último nó
 verificar(
-  tabela.remove(chavesColisao[2]),
-  'Remove o primeiro nó da lista encadeada.'
+  JSON.stringify(tabelaColisoes.getStructureReport()[indiceColisao].keys) ===
+    JSON.stringify(chavesInseridas),
+  'As chaves colidentes são encadeadas na ordem de inserção.'
 );
 
+for (const chave of chavesInseridas) {
+  verificar(
+    tabelaColisoes.get(chave)?.shortCode === chave,
+    `A chave colidente ${chave} pode ser recuperada.`
+  );
+}
+
 verificar(
-  tabela.remove(chavesColisao[1]),
+  tabelaColisoes.get(chavesColisao[3]) === undefined,
+  'Uma chave ausente no mesmo bucket retorna undefined.'
+);
+
+for (const chave of chavesInseridas) {
+  tabelaColisoes.insert(chave, criarLink(`${chave}-atualizado`));
+}
+
+verificar(
+  tabelaColisoes.size() === 3 &&
+    tabelaColisoes.getOccupancyReport()[indiceColisao] === 3,
+  'Atualizar chaves colidentes não altera o tamanho ou a ocupação.'
+);
+for (const chave of chavesInseridas) {
+  verificar(
+    tabelaColisoes.get(chave)?.shortCode === `${chave}-atualizado`,
+    `A chave colidente ${chave} foi atualizada.`
+  );
+}
+
+// 5. Remoção do meio, do primeiro e do último nó
+verificar(
+  tabelaColisoes.remove(chavesColisao[1]),
   'Remove o nó do meio da lista encadeada.'
 );
 
 verificar(
-  tabela.remove(chavesColisao[0]),
+  tabelaColisoes.get(chavesColisao[0]) !== undefined &&
+    tabelaColisoes.get(chavesColisao[2]) !== undefined,
+  'Os demais nós permanecem acessíveis após remover o nó do meio.'
+);
+
+verificar(
+  tabelaColisoes.remove(chavesColisao[0]),
+  'Remove o primeiro nó da lista encadeada.'
+);
+
+verificar(
+  tabelaColisoes.get(chavesColisao[2]) !== undefined,
+  'O último nó permanece acessível após remover o primeiro.'
+);
+
+verificar(
+  tabelaColisoes.remove(chavesColisao[2]),
   'Remove o último nó da lista encadeada.'
 );
 
 verificar(
-  tabela.getOccupancyReport()[indiceColisao] === 0,
+  tabelaColisoes.getOccupancyReport()[indiceColisao] === 0 &&
+    tabelaColisoes.isEmpty(),
   'O bucket fica vazio após as três remoções.'
 );
 
@@ -124,7 +184,30 @@ verificar(
   'A remoção de uma chave inexistente retorna false.'
 );
 
-// 7. Estado final
+// 7. Validação de entradas
+for (const chave of ['', '   ']) {
+  verificarErro(
+    () => tabela.insert(chave, link1),
+    'Inserção rejeita chave vazia.'
+  );
+  verificarErro(() => tabela.get(chave), 'Busca rejeita chave vazia.');
+  verificarErro(() => tabela.remove(chave), 'Remoção rejeita chave vazia.');
+}
+
+verificarErro(
+  () => Reflect.apply(tabela.insert, tabela, [null, link1]),
+  'Inserção rejeita chave que não é string.'
+);
+verificarErro(
+  () => Reflect.apply(tabela.get, tabela, [null]),
+  'Busca rejeita chave que não é string.'
+);
+verificarErro(
+  () => Reflect.apply(tabela.insert, tabela, ['valida', null]),
+  'Inserção rejeita valor inválido.'
+);
+
+// 8. Estado final
 verificar(tabela.size() === 1, 'O tamanho final está correto.');
 verificar(!tabela.isEmpty(), 'A tabela ainda possui um registro.');
 
