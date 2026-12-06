@@ -45,6 +45,8 @@ Para resolver esse problema, foi utilizado o método de **encadeamento separado 
 
 Cada bucket pode armazenar uma lista simplesmente encadeada de nós. Cada nó contém a chave, o valor associado e uma referência para o próximo nó, permitindo armazenar vários elementos no mesmo bucket.
 
+Novas chaves são adicionadas ao final da lista; ao inserir uma chave existente, seu valor é atualizado sem aumentar o tamanho da tabela. A busca retorna `undefined` quando a chave não existe. Inserção, busca e remoção rejeitam chaves vazias ou compostas apenas por espaços.
+
 ### 2.3. Complexidade
 
 Considerando uma distribuição adequada das chaves, as operações de inserção, busca e remoção apresentam custo médio O(1).
@@ -156,6 +158,15 @@ Para executar a versão compilada:
 
 ```bash
 npm run start
+```
+
+### 6.6. Testando a tabela hash
+
+Compile e execute o teste de inserção, busca, colisões, atualização, validação e remoção:
+
+```bash
+npx tsc scripts/test-hash-table.ts --module commonjs --target es2017 --skipLibCheck --outDir .next/hash-tests
+node .next/hash-tests/scripts/test-hash-table.js
 ```
 
 ## 7. Tecnologias utilizadas
