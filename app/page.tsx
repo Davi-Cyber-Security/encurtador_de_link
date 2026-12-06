@@ -2,12 +2,9 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
+import HashTableViewer from '../src/components/hash-table/HashTableViewer';
+import type { BucketSnapshot, OccupancyReport } from '../src/types/hash-table';
 import type { Link } from '../src/types/link';
-
-interface Bucket {
-  index: number;
-  keys: string[];
-}
 
 interface ApiLink {
   originalUrl: string;
@@ -18,8 +15,8 @@ interface ApiLink {
 
 interface ApiResponse {
   links: ApiLink[];
-  buckets: Bucket[];
-  occupancy: number[];
+  buckets: BucketSnapshot[];
+  occupancy: OccupancyReport;
   size: number;
 }
 
@@ -48,9 +45,7 @@ function FeedbackMessage({ feedback }: { feedback: Feedback | null }) {
 export default function Home() {
   const [url, setUrl] = useState('');
   const [links, setLinks] = useState<Link[]>([]);
-  const [buckets, setBuckets] = useState<Bucket[]>([]);
-  const [occupancy, setOccupancy] = useState<number[]>([]);
-  const [totalLinks, setTotalLinks] = useState(0);
+  const [buckets, setBuckets] = useState<BucketSnapshot[]>([]);
 
   const [searchCode, setSearchCode] = useState('');
   const [searchResult, setSearchResult] = useState<Link | null>(null);
@@ -67,7 +62,7 @@ export default function Home() {
   // Consulta os dados armazenados na HashTable do servidor.
   const loadData = useCallback(async () => {
     try {
-      const response = await fetch('/api/links');
+      const response = await fetch('/api/links', { cache: 'no-store' });
 
       if (!response.ok) {
         throw new Error('Não foi possível consultar os links.');
@@ -82,8 +77,6 @@ export default function Home() {
 
       setLinks(formattedLinks);
       setBuckets(data.buckets);
-      setOccupancy(data.occupancy);
-      setTotalLinks(data.size);
       setLoadError(null);
     } catch (error) {
       setLoadError({
@@ -97,7 +90,7 @@ export default function Home() {
   useEffect(() => {
     let cancelled = false;
 
-    fetch('/api/links')
+    fetch('/api/links', { cache: 'no-store' })
       .then((response) => {
         if (!response.ok) {
           throw new Error('Não foi possível consultar os links.');
@@ -115,8 +108,6 @@ export default function Home() {
 
         setLinks(formattedLinks);
         setBuckets(data.buckets);
-        setOccupancy(data.occupancy);
-        setTotalLinks(data.size);
       })
       .catch((error: unknown) => {
         if (cancelled) return;
@@ -134,6 +125,16 @@ export default function Home() {
       cancelled = true;
     };
   }, []);
+
+  // Atualiza a visualização periodicamente para refletir alterações feitas
+  // fora desta tela (outra aba, scripts de teste, acessos ao link curto).
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void loadData();
+    }, 3000);
+
+    return () => window.clearInterval(timer);
+  }, [loadData]);
 
   // Cadastra um link utilizando a API.
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -302,12 +303,6 @@ export default function Home() {
     }
   }
 
-  const occupiedBuckets = occupancy.filter((value) => value > 0).length;
-
-  const collisions = buckets.filter((bucket) => bucket.keys.length > 1).length;
-
-  const occupancyRate = ((totalLinks / 32) * 100).toFixed(1);
-
   return (
     <main className="min-h-screen bg-slate-950 px-4 py-10 text-white">
       <div className="mx-auto max-w-6xl">
@@ -360,25 +355,6 @@ export default function Home() {
           </form>
 
           <FeedbackMessage feedback={createFeedback} />
-        </section>
-
-        <section className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            { label: 'Total de links', value: totalLinks },
-            { label: 'Capacidade', value: 32 },
-            { label: 'Buckets ocupados', value: occupiedBuckets },
-            { label: 'Taxa de ocupação', value: `${occupancyRate}%` },
-          ].map((item) => (
-            <div
-              key={item.label}
-              className="rounded-xl border border-slate-800 bg-slate-900 p-5"
-            >
-              <p className="text-sm text-slate-400">{item.label}</p>
-              <p className="mt-2 text-3xl font-bold text-blue-400">
-                {item.value}
-              </p>
-            </div>
-          ))}
         </section>
 
         <section className="mb-8 rounded-2xl border border-slate-800 bg-slate-900 p-6">
@@ -518,69 +494,9 @@ export default function Home() {
           )}
         </section>
 
-        <section className="mb-8 rounded-2xl border border-slate-800 bg-slate-900 p-6">
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-xl font-semibold">
-                Visualização da HashTable
-              </h2>
-              <p className="mt-1 text-sm text-slate-400">
-                32 buckets com tratamento de colisões por encadeamento separado.
-              </p>
-            </div>
-
-            <span className="rounded-full bg-amber-500/10 px-3 py-1 text-sm text-amber-300">
-              {collisions} buckets com colisões
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
-            {buckets.map((bucket) => (
-              <div
-                key={bucket.index}
-                className={`min-h-28 rounded-lg border p-3 ${
-                  bucket.keys.length > 1
-                    ? 'border-amber-500/60 bg-amber-500/10'
-                    : bucket.keys.length === 1
-                      ? 'border-blue-500/50 bg-blue-500/10'
-                      : 'border-slate-800 bg-slate-950'
-                }`}
-              >
-                <p className="mb-2 text-xs font-semibold text-slate-400">
-                  Bucket {bucket.index}
-                </p>
-
-                {bucket.keys.length === 0 ? (
-                  <p className="text-xs text-slate-600">Vazio</p>
-                ) : (
-                  <div className="space-y-2">
-                    {bucket.keys.map((key, index) => (
-                      <div key={key}>
-                        <p className="break-all rounded bg-slate-800 px-2 py-1 text-xs text-white">
-                          {key}
-                        </p>
-
-                        {index < bucket.keys.length - 1 && (
-                          <p className="py-1 text-center text-xs text-amber-300">
-                            ↓ próximo nó
-                          </p>
-                        )}
-                      </div>
-                    ))}
-
-                    <p className="text-center text-xs text-slate-500">null</p>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-5 flex flex-wrap gap-4 text-xs text-slate-400">
-            <span>Azul: bucket ocupado</span>
-            <span>Amarelo: colisão</span>
-            <span>Cinza: bucket vazio</span>
-          </div>
-        </section>
+        <div className="mb-8">
+          <HashTableViewer buckets={buckets} links={links} />
+        </div>
 
         <footer className="text-center text-sm text-slate-500">
           <p>LinkHash • Projeto de Estrutura de Dados I</p>
