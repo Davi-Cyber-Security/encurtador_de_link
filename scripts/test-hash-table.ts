@@ -30,7 +30,6 @@ function criarLink(codigo: string): Link {
   };
 }
 
-// Reproduz o cálculo djb2 para encontrar chaves que colidem.
 function calcularIndice(chave: string): number {
   let hash = 5381;
 
@@ -45,21 +44,34 @@ const tabela = new HashTable();
 
 console.log('\n--- TESTES DA HASHTABLE ---\n');
 
-// 1. Estado inicial
 verificar(tabela.isEmpty(), 'A tabela começa vazia.');
 verificar(tabela.size() === 0, 'O tamanho inicial é zero.');
-verificar(tabela.getOccupancyReport().buckets.length === 32, 'Existem 32 buckets.');
+verificar(
+  tabela.getOccupancyReport().buckets.length === 32,
+  'Existem 32 buckets.'
+);
 
 const relatorioInicial = tabela.getOccupancyReport();
 
 verificar(relatorioInicial.capacity === 32, 'A capacidade é 32.');
-verificar(relatorioInicial.totalElements === 0, 'Não existem elementos inicialmente.');
-verificar(relatorioInicial.occupiedBuckets === 0, 'Todos os buckets começam vazios.');
+verificar(
+  relatorioInicial.totalElements === 0,
+  'Não existem elementos inicialmente.'
+);
+verificar(
+  relatorioInicial.occupiedBuckets === 0,
+  'Todos os buckets começam vazios.'
+);
 verificar(relatorioInicial.emptyBuckets === 32, 'Existem 32 buckets vazios.');
-verificar(relatorioInicial.maxChainLength === 0, 'A maior cadeia começa em zero.');
-verificar(relatorioInicial.loadFactor === 0, 'O fator de carga começa em zero.');
+verificar(
+  relatorioInicial.maxChainLength === 0,
+  'A maior cadeia começa em zero.'
+);
+verificar(
+  relatorioInicial.loadFactor === 0,
+  'O fator de carga começa em zero.'
+);
 
-// 2. Inserção e busca
 const link1 = criarLink('link1');
 
 tabela.insert('link1', link1);
@@ -74,7 +86,6 @@ verificar(
   'A busca de uma chave inexistente retorna undefined.'
 );
 
-// 3. Atualização de chave existente
 const linkAtualizado = criarLink('link1-atualizado');
 
 tabela.insert('link1', linkAtualizado);
@@ -85,7 +96,6 @@ verificar(
   'A chave existente recebe o novo valor.'
 );
 
-// 4. Encontrar quatro chaves que colidem
 const chavesPorBucket: string[][] = Array.from({ length: 32 }, () => []);
 
 let chavesColisao: string[] = [];
@@ -118,11 +128,26 @@ for (const chave of chavesInseridas) {
 
 const relatorioColisoes = tabelaColisoes.getOccupancyReport();
 
-verificar(relatorioColisoes.totalElements === 3, 'Relatório identifica três elementos.');
-verificar(relatorioColisoes.occupiedBuckets === 1, 'Relatório identifica um bucket ocupado.');
-verificar(relatorioColisoes.emptyBuckets === 31, 'Relatório identifica 31 buckets vazios.');
-verificar(relatorioColisoes.maxChainLength === 3, 'Relatório identifica cadeia de tamanho três.');
-verificar(relatorioColisoes.loadFactor === 3 / 32, 'Relatório calcula corretamente o fator de carga.');
+verificar(
+  relatorioColisoes.totalElements === 3,
+  'Relatório identifica três elementos.'
+);
+verificar(
+  relatorioColisoes.occupiedBuckets === 1,
+  'Relatório identifica um bucket ocupado.'
+);
+verificar(
+  relatorioColisoes.emptyBuckets === 31,
+  'Relatório identifica 31 buckets vazios.'
+);
+verificar(
+  relatorioColisoes.maxChainLength === 3,
+  'Relatório identifica cadeia de tamanho três.'
+);
+verificar(
+  relatorioColisoes.loadFactor === 3 / 32,
+  'Relatório calcula corretamente o fator de carga.'
+);
 
 verificar(
   tabelaColisoes.getOccupancyReport().buckets[indiceColisao] === 3,
@@ -162,7 +187,6 @@ for (const chave of chavesInseridas) {
   );
 }
 
-// 5. Remoção do meio, do primeiro e do último nó
 verificar(
   tabelaColisoes.remove(chavesColisao[1]),
   'Remove o nó do meio da lista encadeada.'
@@ -195,13 +219,11 @@ verificar(
   'O bucket fica vazio após as três remoções.'
 );
 
-// 6. Remoção de chave inexistente
 verificar(
   tabela.remove('chave-inexistente') === false,
   'A remoção de uma chave inexistente retorna false.'
 );
 
-// 7. Validação de entradas
 for (const chave of ['', '   ']) {
   verificarErro(
     () => tabela.insert(chave, link1),
@@ -224,7 +246,6 @@ verificarErro(
   'Inserção rejeita valor inválido.'
 );
 
-// 8. Estado final
 verificar(tabela.size() === 1, 'O tamanho final está correto.');
 verificar(!tabela.isEmpty(), 'A tabela ainda possui um registro.');
 

@@ -1,4 +1,3 @@
-
 import { linkTable } from './link-service';
 import type { Link } from '../../types/link';
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import HashTableViewer from '../src/components/hash-table/HashTableViewer';
 import type { BucketSnapshot, OccupancyReport } from '../src/types/hash-table';
@@ -25,6 +25,89 @@ interface Feedback {
   text: string;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function isApiLink(value: unknown): value is ApiLink {
+  return (
+    isRecord(value) &&
+    typeof value.originalUrl === 'string' &&
+    typeof value.shortCode === 'string' &&
+    typeof value.createdAt === 'string' &&
+    !Number.isNaN(Date.parse(value.createdAt)) &&
+    typeof value.clicks === 'number' &&
+    Number.isFinite(value.clicks)
+  );
+}
+
+function isApiResponse(value: unknown): value is ApiResponse {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.links) &&
+    value.links.every(isApiLink) &&
+    Array.isArray(value.buckets) &&
+    value.buckets.every(
+      (bucket: unknown) =>
+        isRecord(bucket) &&
+        typeof bucket.index === 'number' &&
+        Array.isArray(bucket.keys) &&
+        bucket.keys.every((key: unknown) => typeof key === 'string')
+    ) &&
+    isRecord(value.occupancy) &&
+    typeof value.occupancy.capacity === 'number' &&
+    Number.isFinite(value.occupancy.capacity) &&
+    typeof value.occupancy.totalElements === 'number' &&
+    Number.isFinite(value.occupancy.totalElements) &&
+    typeof value.occupancy.occupiedBuckets === 'number' &&
+    Number.isFinite(value.occupancy.occupiedBuckets) &&
+    typeof value.occupancy.emptyBuckets === 'number' &&
+    Number.isFinite(value.occupancy.emptyBuckets) &&
+    typeof value.occupancy.maxChainLength === 'number' &&
+    Number.isFinite(value.occupancy.maxChainLength) &&
+    typeof value.occupancy.loadFactor === 'number' &&
+    Number.isFinite(value.occupancy.loadFactor) &&
+    Array.isArray(value.occupancy.buckets) &&
+    value.occupancy.buckets.every(
+      (count: unknown) => typeof count === 'number' && Number.isFinite(count)
+    ) &&
+    typeof value.size === 'number' &&
+    Number.isFinite(value.size)
+  );
+}
+
+async function requestJson(
+  url: string,
+  options: RequestInit,
+  fallback: string
+): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await fetch(url, options);
+  } catch {
+    throw new Error(
+      'Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente.'
+    );
+  }
+
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error(fallback);
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      isRecord(data) && typeof data.error === 'string' && data.error.trim()
+        ? data.error
+        : fallback
+    );
+  }
+
+  return data;
+}
+
 function FeedbackMessage({ feedback }: { feedback: Feedback | null }) {
   if (!feedback) return null;
 
@@ -46,6 +129,8 @@ export default function Home() {
   const [url, setUrl] = useState('');
   const [links, setLinks] = useState<Link[]>([]);
   const [buckets, setBuckets] = useState<BucketSnapshot[]>([]);
+  const [occupancy, setOccupancy] = useState<OccupancyReport | null>(null);
+  const [totalLinks, setTotalLinks] = useState(0);
 
   const [searchCode, setSearchCode] = useState('');
   const [searchResult, setSearchResult] = useState<Link | null>(null);
@@ -57,49 +142,26 @@ export default function Home() {
   const [loadError, setLoadError] = useState<Feedback | null>(null);
   const [loading, setLoading] = useState(false);
   const [searching, setSearching] = useState(false);
-  const [removing, setRemoving] = useState(false);
+  const [removingCode, setRemovingCode] = useState<string | null>(null);
+  const [copyingCode, setCopyingCode] = useState<string | null>(null);
+  const [loadingData, setLoadingData] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const loadRequest = useRef(0);
 
-  // Consulta os dados armazenados na HashTable do servidor.
-  const loadData = useCallback(async () => {
-    try {
-      const response = await fetch('/api/links', { cache: 'no-store' });
-
-      if (!response.ok) {
-        throw new Error('Não foi possível consultar os links.');
-      }
-
-      const data: ApiResponse = await response.json();
-
-      const formattedLinks: Link[] = data.links.map((link) => ({
-        ...link,
-        createdAt: new Date(link.createdAt),
-      }));
-
-      setLinks(formattedLinks);
-      setBuckets(data.buckets);
-      setLoadError(null);
-    } catch (error) {
-      setLoadError({
-        type: 'error',
-        text:
-          error instanceof Error ? error.message : 'Erro ao carregar os dados.',
-      });
-    }
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    fetch('/api/links', { cache: 'no-store' })
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error('Não foi possível consultar os links.');
-        }
-
-        return response.json() as Promise<ApiResponse>;
-      })
+  const loadData = useCallback(() => {
+    const requestId = ++loadRequest.current;
+    return requestJson(
+      '/api/links',
+      { cache: 'no-store' },
+      'Não foi possível carregar os dados. Tente novamente.'
+    )
       .then((data) => {
-        if (cancelled) return;
+        if (!isApiResponse(data)) {
+          throw new Error(
+            'Não foi possível carregar os dados. Tente novamente.'
+          );
+        }
+        if (requestId !== loadRequest.current) return;
 
         const formattedLinks: Link[] = data.links.map((link) => ({
           ...link,
@@ -108,10 +170,14 @@ export default function Home() {
 
         setLinks(formattedLinks);
         setBuckets(data.buckets);
+        setOccupancy(data.occupancy);
+        setTotalLinks(data.size);
+        setLoadError(null);
+        setHasLoaded(true);
+        return true;
       })
       .catch((error: unknown) => {
-        if (cancelled) return;
-
+        if (requestId !== loadRequest.current) return;
         setLoadError({
           type: 'error',
           text:
@@ -119,12 +185,42 @@ export default function Home() {
               ? error.message
               : 'Erro ao carregar os dados.',
         });
+        return false;
+      })
+      .finally(() => {
+        if (requestId === loadRequest.current) setLoadingData(false);
       });
-
-    return () => {
-      cancelled = true;
-    };
   }, []);
+
+  useEffect(() => {
+    const requestRef = loadRequest;
+    void loadData();
+    return () => {
+      requestRef.current++;
+    };
+  }, [loadData]);
+
+  function refreshData() {
+    setLoadingData(true);
+    return loadData();
+  }
+
+  async function handleRefresh() {
+    setListFeedback(null);
+    const refreshed = await refreshData();
+    if (refreshed === undefined) return;
+    if (refreshed) {
+      setListFeedback({
+        type: 'success',
+        text: 'Listagem atualizada com sucesso.',
+      });
+    } else {
+      setListFeedback({
+        type: 'error',
+        text: 'Não foi possível atualizar a listagem.',
+      });
+    }
+  }
 
   // Atualiza a visualização periodicamente para refletir alterações feitas
   // fora desta tela (outra aba, scripts de teste, acessos ao link curto).
@@ -150,18 +246,20 @@ export default function Home() {
     setLoading(true);
 
     try {
-      const response = await fetch('/api/links', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
+      const data = await requestJson(
+        '/api/links',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url }),
         },
-        body: JSON.stringify({ url }),
-      });
+        'Não foi possível confirmar o cadastro. Atualize a listagem antes de tentar novamente.'
+      );
 
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Não foi possível cadastrar o link.');
+      if (!isRecord(data) || !isApiLink(data.link)) {
+        throw new Error(
+          'Não foi possível confirmar o cadastro. Atualize a listagem antes de tentar novamente.'
+        );
       }
 
       setUrl('');
@@ -170,7 +268,7 @@ export default function Home() {
         text: `Link cadastrado com sucesso! Código: ${data.link.shortCode}`,
       });
 
-      await loadData();
+      await refreshData();
     } catch (error) {
       setCreateFeedback({
         type: 'error',
@@ -182,7 +280,6 @@ export default function Home() {
     }
   }
 
-  // Pesquisa um link pelo código curto.
   async function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -198,16 +295,13 @@ export default function Home() {
 
     setSearching(true);
     try {
-      const response = await fetch(
+      const data = await requestJson(
         `/api/links?code=${encodeURIComponent(code)}`,
-        {
-          cache: 'no-store',
-        }
+        { cache: 'no-store' },
+        'Não foi possível consultar o link. Tente novamente.'
       );
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Não foi possível consultar o link.');
+      if (!isRecord(data) || !isApiLink(data.link)) {
+        throw new Error('Não foi possível consultar o link. Tente novamente.');
       }
 
       const link: ApiLink = data.link;
@@ -227,7 +321,6 @@ export default function Home() {
     }
   }
 
-  // Remove um link pela API.
   async function handleRemove(code: string, source: 'form' | 'list') {
     const setFeedback = source === 'form' ? setRemoveFeedback : setListFeedback;
     setFeedback(null);
@@ -238,20 +331,13 @@ export default function Home() {
       return;
     }
 
-    setRemoving(true);
+    setRemovingCode(code);
     try {
-      const response = await fetch(
+      await requestJson(
         `/api/links?code=${encodeURIComponent(code)}`,
-        {
-          method: 'DELETE',
-        }
+        { method: 'DELETE' },
+        'Não foi possível confirmar a remoção. Atualize a listagem antes de tentar novamente.'
       );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Não foi possível remover o link.');
-      }
 
       if (searchResult?.shortCode === code) {
         setSearchResult(null);
@@ -267,7 +353,7 @@ export default function Home() {
         text: `O link ${code} foi removido com sucesso!`,
       });
 
-      await loadData();
+      await refreshData();
     } catch (error) {
       setFeedback({
         type: 'error',
@@ -275,7 +361,7 @@ export default function Home() {
           error instanceof Error ? error.message : 'Erro ao remover o link.',
       });
     } finally {
-      setRemoving(false);
+      setRemovingCode(null);
     }
   }
 
@@ -284,8 +370,9 @@ export default function Home() {
     void handleRemove(removeCode, 'form');
   }
 
-  // Copia o endereço completo do link encurtado.
   async function handleCopy(code: string) {
+    setListFeedback(null);
+    setCopyingCode(code);
     try {
       const shortUrl = `${window.location.origin}/${code}`;
 
@@ -300,8 +387,13 @@ export default function Home() {
         type: 'error',
         text: 'Não foi possível copiar automaticamente o endereço.',
       });
+    } finally {
+      setCopyingCode(null);
     }
   }
+
+  const occupiedBuckets = occupancy?.occupiedBuckets ?? 0;
+  const occupancyRate = ((occupancy?.loadFactor ?? 0) * 100).toFixed(1);
 
   return (
     <main className="min-h-screen bg-slate-950 px-4 py-10 text-white">
@@ -322,6 +414,21 @@ export default function Home() {
         </header>
 
         <FeedbackMessage feedback={loadError} />
+        {loadError && hasLoaded && (
+          <p className="mt-2 text-sm text-amber-300">
+            Os dados exibidos podem estar desatualizados.
+          </p>
+        )}
+        {loadError && (
+          <button
+            type="button"
+            onClick={() => void refreshData()}
+            disabled={loadingData}
+            className="mb-4 mt-2 rounded-lg bg-slate-700 px-4 py-2 text-sm hover:bg-slate-600 disabled:opacity-50"
+          >
+            {loadingData ? 'Atualizando...' : 'Tentar carregar novamente'}
+          </button>
+        )}
 
         <section className="mb-8 rounded-2xl border border-slate-800 bg-slate-900 p-6">
           <h2 className="mb-2 text-xl font-semibold">Encurte seu link</h2>
@@ -339,7 +446,11 @@ export default function Home() {
               type="url"
               aria-label="URL original"
               value={url}
-              onChange={(event) => setUrl(event.target.value)}
+              onChange={(event) => {
+                setUrl(event.target.value);
+                setCreateFeedback(null);
+              }}
+              disabled={loading}
               placeholder="https://www.exemplo.com.br"
               className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-4 py-3 outline-none focus:border-blue-500"
               required
@@ -357,6 +468,27 @@ export default function Home() {
           <FeedbackMessage feedback={createFeedback} />
         </section>
 
+        {hasLoaded && (
+          <section className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              { label: 'Total de links', value: totalLinks },
+              { label: 'Capacidade', value: occupancy?.capacity ?? 32 },
+              { label: 'Buckets ocupados', value: occupiedBuckets },
+              { label: 'Taxa de ocupação', value: `${occupancyRate}%` },
+            ].map((item) => (
+              <div
+                key={item.label}
+                className="rounded-xl border border-slate-800 bg-slate-900 p-5"
+              >
+                <p className="text-sm text-slate-400">{item.label}</p>
+                <p className="mt-2 text-3xl font-bold text-blue-400">
+                  {item.value}
+                </p>
+              </div>
+            ))}
+          </section>
+        )}
+
         <section className="mb-8 rounded-2xl border border-slate-800 bg-slate-900 p-6">
           <h2 className="mb-4 text-xl font-semibold">Consultar link</h2>
 
@@ -368,7 +500,12 @@ export default function Home() {
             <input
               aria-label="Código para consultar"
               value={searchCode}
-              onChange={(event) => setSearchCode(event.target.value)}
+              onChange={(event) => {
+                setSearchCode(event.target.value);
+                setSearchFeedback(null);
+                setSearchResult(null);
+              }}
+              disabled={searching}
               placeholder="Digite o código curto"
               className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-4 py-3 outline-none focus:border-blue-500"
               required
@@ -376,7 +513,7 @@ export default function Home() {
 
             <button
               type="submit"
-              disabled={searching}
+              disabled={searching || removingCode !== null}
               className="rounded-lg bg-slate-700 px-6 py-3 font-semibold hover:bg-slate-600 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {searching ? 'Pesquisando...' : 'Pesquisar'}
@@ -409,17 +546,21 @@ export default function Home() {
             <input
               aria-label="Código para remover"
               value={removeCode}
-              onChange={(event) => setRemoveCode(event.target.value)}
+              onChange={(event) => {
+                setRemoveCode(event.target.value);
+                setRemoveFeedback(null);
+              }}
+              disabled={removingCode !== null}
               placeholder="Digite o código curto"
               className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-4 py-3 outline-none focus:border-blue-500"
               required
             />
             <button
               type="submit"
-              disabled={removing}
+              disabled={removingCode !== null || searching}
               className="rounded-lg bg-red-600 px-6 py-3 font-semibold hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {removing ? 'Removendo...' : 'Remover link'}
+              {removingCode !== null ? 'Removendo...' : 'Remover link'}
             </button>
           </form>
           <FeedbackMessage feedback={removeFeedback} />
@@ -436,12 +577,30 @@ export default function Home() {
 
             <FeedbackMessage feedback={listFeedback} />
 
-            <span className="rounded-full bg-blue-500/10 px-3 py-1 text-sm text-blue-300">
-              {links.length} registros
-            </span>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => void handleRefresh()}
+                disabled={loadingData}
+                className="rounded-lg bg-slate-700 px-3 py-2 text-sm hover:bg-slate-600 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {loadingData ? 'Atualizando...' : 'Atualizar listagem'}
+              </button>
+              {hasLoaded && (
+                <span className="rounded-full bg-blue-500/10 px-3 py-1 text-sm text-blue-300">
+                  {links.length} registros
+                </span>
+              )}
+            </div>
           </div>
 
-          {links.length === 0 ? (
+          {!hasLoaded ? (
+            <p className="rounded-lg bg-slate-950 p-6 text-center text-slate-400">
+              {loadingData
+                ? 'Carregando links...'
+                : 'Não foi possível carregar os links.'}
+            </p>
+          ) : links.length === 0 ? (
             <p className="rounded-lg bg-slate-950 p-6 text-center text-slate-400">
               Nenhum link cadastrado até o momento.
             </p>
@@ -474,18 +633,23 @@ export default function Home() {
                     <button
                       type="button"
                       onClick={() => handleCopy(link.shortCode)}
-                      className="rounded-lg bg-slate-700 px-3 py-2 text-sm hover:bg-slate-600"
+                      disabled={copyingCode !== null}
+                      className="rounded-lg bg-slate-700 px-3 py-2 text-sm hover:bg-slate-600 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      Copiar link
+                      {copyingCode === link.shortCode
+                        ? 'Copiando...'
+                        : 'Copiar link'}
                     </button>
 
                     <button
                       type="button"
                       onClick={() => handleRemove(link.shortCode, 'list')}
-                      disabled={removing}
+                      disabled={removingCode !== null || searching}
                       className="rounded-lg bg-red-600/20 px-3 py-2 text-sm text-red-300 hover:bg-red-600/30 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      Remover
+                      {removingCode === link.shortCode
+                        ? 'Removendo...'
+                        : 'Remover'}
                     </button>
                   </div>
                 </div>
@@ -494,9 +658,11 @@ export default function Home() {
           )}
         </section>
 
-        <div className="mb-8">
-          <HashTableViewer buckets={buckets} links={links} />
-        </div>
+        {hasLoaded && (
+          <div className="mb-8">
+            <HashTableViewer buckets={buckets} links={links} />
+          </div>
+        )}
 
         <footer className="text-center text-sm text-slate-500">
           <p>LinkHash • Projeto de Estrutura de Dados I</p>

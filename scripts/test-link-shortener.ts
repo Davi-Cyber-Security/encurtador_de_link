@@ -1,4 +1,3 @@
-
 import {
   shorten,
   resolve,
@@ -73,10 +72,7 @@ try {
   rejeitouUrlInvalida = true;
 }
 
-verificar(
-  rejeitouUrlInvalida,
-  'Rejeita URL inválida.'
-);
+verificar(rejeitouUrlInvalida, 'Rejeita URL inválida.');
 
 // 7. Rejeitar protocolo não permitido
 let rejeitouProtocolo = false;
@@ -87,10 +83,7 @@ try {
   rejeitouProtocolo = true;
 }
 
-verificar(
-  rejeitouProtocolo,
-  'Rejeita protocolo diferente de HTTP e HTTPS.'
-);
+verificar(rejeitouProtocolo, 'Rejeita protocolo diferente de HTTP e HTTPS.');
 
 // 8. Validar URL vazia
 let rejeitouUrlVazia = false;
@@ -101,10 +94,7 @@ try {
   rejeitouUrlVazia = true;
 }
 
-verificar(
-  rejeitouUrlVazia,
-  'Rejeita URL vazia.'
-);
+verificar(rejeitouUrlVazia, 'Rejeita URL vazia.');
 
 console.log('\n--- RESULTADO DOS TESTES ---');
 console.log(`Aprovados: ${testesAprovados}/${totalTestes}`);
