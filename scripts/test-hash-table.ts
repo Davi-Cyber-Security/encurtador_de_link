@@ -30,7 +30,6 @@ function criarLink(codigo: string): Link {
   };
 }
 
-// Reproduz o cálculo djb2 para encontrar chaves que colidem.
 function calcularIndice(chave: string): number {
   let hash = 5381;
 
@@ -45,12 +44,10 @@ const tabela = new HashTable();
 
 console.log('\n--- TESTES DA HASHTABLE ---\n');
 
-// 1. Estado inicial
 verificar(tabela.isEmpty(), 'A tabela começa vazia.');
 verificar(tabela.size() === 0, 'O tamanho inicial é zero.');
 verificar(tabela.getOccupancyReport().length === 32, 'Existem 32 buckets.');
 
-// 2. Inserção e busca
 const link1 = criarLink('link1');
 
 tabela.insert('link1', link1);
@@ -65,7 +62,6 @@ verificar(
   'A busca de uma chave inexistente retorna undefined.'
 );
 
-// 3. Atualização de chave existente
 const linkAtualizado = criarLink('link1-atualizado');
 
 tabela.insert('link1', linkAtualizado);
@@ -76,7 +72,6 @@ verificar(
   'A chave existente recebe o novo valor.'
 );
 
-// 4. Encontrar quatro chaves que colidem
 const chavesPorBucket: string[][] = Array.from({ length: 32 }, () => []);
 
 let chavesColisao: string[] = [];
@@ -145,7 +140,6 @@ for (const chave of chavesInseridas) {
   );
 }
 
-// 5. Remoção do meio, do primeiro e do último nó
 verificar(
   tabelaColisoes.remove(chavesColisao[1]),
   'Remove o nó do meio da lista encadeada.'
@@ -178,13 +172,11 @@ verificar(
   'O bucket fica vazio após as três remoções.'
 );
 
-// 6. Remoção de chave inexistente
 verificar(
   tabela.remove('chave-inexistente') === false,
   'A remoção de uma chave inexistente retorna false.'
 );
 
-// 7. Validação de entradas
 for (const chave of ['', '   ']) {
   verificarErro(
     () => tabela.insert(chave, link1),
@@ -207,7 +199,6 @@ verificarErro(
   'Inserção rejeita valor inválido.'
 );
 
-// 8. Estado final
 verificar(tabela.size() === 1, 'O tamanho final está correto.');
 verificar(!tabela.isEmpty(), 'A tabela ainda possui um registro.');
 

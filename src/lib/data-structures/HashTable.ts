@@ -1,10 +1,6 @@
 import { HashNode } from './HashNode';
 import type { Link } from '../../types/link';
 
-/**
- * Tabela Hash com 32 buckets e tratamento de colisões
- * por encadeamento separado (Separate Chaining).
- */
 export class HashTable {
   private readonly capacity = 32;
 
@@ -15,9 +11,6 @@ export class HashTable {
 
   private count = 0;
 
-  /**
-   * Calcula o hash da chave utilizando o algoritmo djb2.
-   */
   private hash(key: string): number {
     let hashValue = 5381;
 
@@ -28,26 +21,16 @@ export class HashTable {
     return hashValue;
   }
 
-  /**
-   * Converte o hash em um índice entre 0 e 31.
-   */
   private getIndex(key: string): number {
     return this.hash(key) % this.capacity;
   }
 
-  /**
-   * Verifica se a chave informada é válida.
-   */
   private validateKey(key: string): void {
     if (typeof key !== 'string' || key.trim().length === 0) {
       throw new Error('A chave informada não pode estar vazia.');
     }
   }
 
-  /**
-   * Insere um novo registro na tabela.
-   * Se a chave já existir, atualiza seu valor.
-   */
   insert(key: string, value: Link): void {
     this.validateKey(key);
 
@@ -81,10 +64,6 @@ export class HashTable {
     this.count++;
   }
 
-  /**
-   * Busca um registro pela chave.
-   * Retorna undefined quando não encontra.
-   */
   get(key: string): Link | undefined {
     this.validateKey(key);
 
@@ -102,10 +81,6 @@ export class HashTable {
     return undefined;
   }
 
-  /**
-   * Remove um registro da tabela.
-   * Retorna true se removeu e false se não encontrou.
-   */
   remove(key: string): boolean {
     this.validateKey(key);
 
@@ -115,11 +90,9 @@ export class HashTable {
 
     while (current !== null) {
       if (current.key === key) {
-        // Se for o primeiro nó da lista.
         if (previous === null) {
           this.buckets[index] = current.next;
         } else {
-          // Se estiver no meio ou no final da lista.
           previous.next = current.next;
         }
 
@@ -134,10 +107,6 @@ export class HashTable {
     return false;
   }
 
-  /**
-   * Retorna a estrutura de cada bucket e suas respectivas chaves.
-   * Permite visualizar os elementos e as colisões na tabela.
-   */
   getStructureReport(): Array<{ index: number; keys: string[] }> {
     const report: Array<{ index: number; keys: string[] }> = [];
 
@@ -174,16 +143,10 @@ export class HashTable {
     return report;
   }
 
-  /**
-   * Retorna a quantidade total de registros.
-   */
   size(): number {
     return this.count;
   }
 
-  /**
-   * Informa se a tabela está vazia.
-   */
   isEmpty(): boolean {
     return this.count === 0;
   }

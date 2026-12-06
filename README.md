@@ -115,6 +115,8 @@ A interface apresenta os buckets da estrutura, permitindo observar:
 
 Essa visualização permite compreender como a função hash distribui os elementos e como o encadeamento separado resolve colisões.
 
+As ações exibem mensagens de sucesso ou erro. Se a listagem não puder ser carregada, utilize **Tentar carregar novamente**; dados já exibidos podem estar desatualizados até a atualização. Também é possível usar **Atualizar listagem** para conferir o estado atual após uma falha de conexão.
+
 ## 6. Instalação e execução
 
 ### 6.1. Pré-requisitos
