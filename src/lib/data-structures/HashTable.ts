@@ -125,8 +125,23 @@ export class HashTable {
     return report;
   }
 
-  getOccupancyReport(): number[] {
-    const report: number[] = [];
+  /**
+   * Retorna um relatório completo da ocupação da HashTable.
+   */
+  getOccupancyReport(): {
+    capacity: number;
+    totalElements: number;
+    occupiedBuckets: number;
+    emptyBuckets: number;
+    maxChainLength: number;
+    loadFactor: number;
+    buckets: number[];
+  } {
+    const buckets: number[] = [];
+
+    let totalElements = 0;
+    let occupiedBuckets = 0;
+    let maxChainLength = 0;
 
     for (let i = 0; i < this.capacity; i++) {
       let current = this.buckets[i];
@@ -137,12 +152,35 @@ export class HashTable {
         current = current.next;
       }
 
-      report.push(bucketCount);
+      buckets.push(bucketCount);
+      totalElements += bucketCount;
+
+      if (bucketCount > 0) {
+        occupiedBuckets++;
+      }
+
+      if (bucketCount > maxChainLength) {
+        maxChainLength = bucketCount;
+      }
     }
 
-    return report;
+    const emptyBuckets = this.capacity - occupiedBuckets;
+    const loadFactor = totalElements / this.capacity;
+
+    return {
+      capacity: this.capacity,
+      totalElements,
+      occupiedBuckets,
+      emptyBuckets,
+      maxChainLength,
+      loadFactor,
+      buckets,
+    };
   }
 
+  /**
+   * Retorna a quantidade total de registros.
+   */
   size(): number {
     return this.count;
   }

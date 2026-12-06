@@ -2,12 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import HashTableViewer from '../src/components/hash-table/HashTableViewer';
+import type { BucketSnapshot, OccupancyReport } from '../src/types/hash-table';
 import type { Link } from '../src/types/link';
-
-interface Bucket {
-  index: number;
-  keys: string[];
-}
 
 interface ApiLink {
   originalUrl: string;
@@ -18,8 +15,8 @@ interface ApiLink {
 
 interface ApiResponse {
   links: ApiLink[];
-  buckets: Bucket[];
-  occupancy: number[];
+  buckets: BucketSnapshot[];
+  occupancy: OccupancyReport;
   size: number;
 }
 
@@ -57,8 +54,21 @@ function isApiResponse(value: unknown): value is ApiResponse {
         Array.isArray(bucket.keys) &&
         bucket.keys.every((key: unknown) => typeof key === 'string')
     ) &&
-    Array.isArray(value.occupancy) &&
-    value.occupancy.every(
+    isRecord(value.occupancy) &&
+    typeof value.occupancy.capacity === 'number' &&
+    Number.isFinite(value.occupancy.capacity) &&
+    typeof value.occupancy.totalElements === 'number' &&
+    Number.isFinite(value.occupancy.totalElements) &&
+    typeof value.occupancy.occupiedBuckets === 'number' &&
+    Number.isFinite(value.occupancy.occupiedBuckets) &&
+    typeof value.occupancy.emptyBuckets === 'number' &&
+    Number.isFinite(value.occupancy.emptyBuckets) &&
+    typeof value.occupancy.maxChainLength === 'number' &&
+    Number.isFinite(value.occupancy.maxChainLength) &&
+    typeof value.occupancy.loadFactor === 'number' &&
+    Number.isFinite(value.occupancy.loadFactor) &&
+    Array.isArray(value.occupancy.buckets) &&
+    value.occupancy.buckets.every(
       (count: unknown) => typeof count === 'number' && Number.isFinite(count)
     ) &&
     typeof value.size === 'number' &&
@@ -118,8 +128,8 @@ function FeedbackMessage({ feedback }: { feedback: Feedback | null }) {
 export default function Home() {
   const [url, setUrl] = useState('');
   const [links, setLinks] = useState<Link[]>([]);
-  const [buckets, setBuckets] = useState<Bucket[]>([]);
-  const [occupancy, setOccupancy] = useState<number[]>([]);
+  const [buckets, setBuckets] = useState<BucketSnapshot[]>([]);
+  const [occupancy, setOccupancy] = useState<OccupancyReport | null>(null);
   const [totalLinks, setTotalLinks] = useState(0);
 
   const [searchCode, setSearchCode] = useState('');
@@ -212,6 +222,17 @@ export default function Home() {
     }
   }
 
+  // Atualiza a visualização periodicamente para refletir alterações feitas
+  // fora desta tela (outra aba, scripts de teste, acessos ao link curto).
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void loadData();
+    }, 3000);
+
+    return () => window.clearInterval(timer);
+  }, [loadData]);
+
+  // Cadastra um link utilizando a API.
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -371,11 +392,8 @@ export default function Home() {
     }
   }
 
-  const occupiedBuckets = occupancy.filter((value) => value > 0).length;
-
-  const collisions = buckets.filter((bucket) => bucket.keys.length > 1).length;
-
-  const occupancyRate = ((totalLinks / 32) * 100).toFixed(1);
+  const occupiedBuckets = occupancy?.occupiedBuckets ?? 0;
+  const occupancyRate = ((occupancy?.loadFactor ?? 0) * 100).toFixed(1);
 
   return (
     <main className="min-h-screen bg-slate-950 px-4 py-10 text-white">
@@ -454,7 +472,7 @@ export default function Home() {
           <section className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
               { label: 'Total de links', value: totalLinks },
-              { label: 'Capacidade', value: 32 },
+              { label: 'Capacidade', value: occupancy?.capacity ?? 32 },
               { label: 'Buckets ocupados', value: occupiedBuckets },
               { label: 'Taxa de ocupação', value: `${occupancyRate}%` },
             ].map((item) => (
@@ -641,70 +659,9 @@ export default function Home() {
         </section>
 
         {hasLoaded && (
-          <section className="mb-8 rounded-2xl border border-slate-800 bg-slate-900 p-6">
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-xl font-semibold">
-                  Visualização da HashTable
-                </h2>
-                <p className="mt-1 text-sm text-slate-400">
-                  32 buckets com tratamento de colisões por encadeamento
-                  separado.
-                </p>
-              </div>
-
-              <span className="rounded-full bg-amber-500/10 px-3 py-1 text-sm text-amber-300">
-                {collisions} buckets com colisões
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
-              {buckets.map((bucket) => (
-                <div
-                  key={bucket.index}
-                  className={`min-h-28 rounded-lg border p-3 ${
-                    bucket.keys.length > 1
-                      ? 'border-amber-500/60 bg-amber-500/10'
-                      : bucket.keys.length === 1
-                        ? 'border-blue-500/50 bg-blue-500/10'
-                        : 'border-slate-800 bg-slate-950'
-                  }`}
-                >
-                  <p className="mb-2 text-xs font-semibold text-slate-400">
-                    Bucket {bucket.index}
-                  </p>
-
-                  {bucket.keys.length === 0 ? (
-                    <p className="text-xs text-slate-600">Vazio</p>
-                  ) : (
-                    <div className="space-y-2">
-                      {bucket.keys.map((key, index) => (
-                        <div key={key}>
-                          <p className="break-all rounded bg-slate-800 px-2 py-1 text-xs text-white">
-                            {key}
-                          </p>
-
-                          {index < bucket.keys.length - 1 && (
-                            <p className="py-1 text-center text-xs text-amber-300">
-                              ↓ próximo nó
-                            </p>
-                          )}
-                        </div>
-                      ))}
-
-                      <p className="text-center text-xs text-slate-500">null</p>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-5 flex flex-wrap gap-4 text-xs text-slate-400">
-              <span>Azul: bucket ocupado</span>
-              <span>Amarelo: colisão</span>
-              <span>Cinza: bucket vazio</span>
-            </div>
-          </section>
+          <div className="mb-8">
+            <HashTableViewer buckets={buckets} links={links} />
+          </div>
         )}
 
         <footer className="text-center text-sm text-slate-500">
