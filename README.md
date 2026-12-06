@@ -99,9 +99,9 @@ No pior caso, quando muitos elementos são direcionados ao mesmo bucket, o custo
 
 ### 5.4. Remover um link
 
-1. Localize o link desejado na listagem.
-2. Utilize a opção de remoção correspondente.
-3. O registro será excluído da Hash Table.
+1. Informe o código curto na seção **Remover link** e clique em **Remover link**.
+2. Como alternativa, utilize o botão **Remover** ao lado do registro na listagem.
+3. Após a confirmação, o registro será excluído da Hash Table.
 
 ### 5.5. Visualizar a Tabela Hash
 
@@ -167,6 +167,13 @@ Compile e execute o teste de inserção, busca, colisões, atualização, valida
 ```bash
 npx tsc scripts/test-hash-table.ts --module commonjs --target es2017 --skipLibCheck --outDir .next/hash-tests
 node .next/hash-tests/scripts/test-hash-table.js
+```
+
+Para verificar também o cadastro, a consulta e a remoção pela API:
+
+```bash
+npx tsc scripts/test-links-api.ts --module commonjs --target es2017 --skipLibCheck --outDir .next/api-tests
+node .next/api-tests/scripts/test-links-api.js
 ```
 
 ## 7. Tecnologias utilizadas

@@ -23,6 +23,28 @@ interface ApiResponse {
   size: number;
 }
 
+interface Feedback {
+  type: 'success' | 'error';
+  text: string;
+}
+
+function FeedbackMessage({ feedback }: { feedback: Feedback | null }) {
+  if (!feedback) return null;
+
+  return (
+    <p
+      role={feedback.type === 'error' ? 'alert' : 'status'}
+      className={`mt-4 break-words rounded-lg p-3 text-sm ${
+        feedback.type === 'error'
+          ? 'bg-red-500/10 text-red-300'
+          : 'bg-emerald-500/10 text-emerald-300'
+      }`}
+    >
+      {feedback.text}
+    </p>
+  );
+}
+
 export default function Home() {
   const [url, setUrl] = useState('');
   const [links, setLinks] = useState<Link[]>([]);
@@ -32,9 +54,15 @@ export default function Home() {
 
   const [searchCode, setSearchCode] = useState('');
   const [searchResult, setSearchResult] = useState<Link | null>(null);
-  const [searchMessage, setSearchMessage] = useState('');
-  const [message, setMessage] = useState('');
+  const [removeCode, setRemoveCode] = useState('');
+  const [createFeedback, setCreateFeedback] = useState<Feedback | null>(null);
+  const [searchFeedback, setSearchFeedback] = useState<Feedback | null>(null);
+  const [removeFeedback, setRemoveFeedback] = useState<Feedback | null>(null);
+  const [listFeedback, setListFeedback] = useState<Feedback | null>(null);
+  const [loadError, setLoadError] = useState<Feedback | null>(null);
   const [loading, setLoading] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [removing, setRemoving] = useState(false);
 
   // Consulta os dados armazenados na HashTable do servidor.
   const loadData = useCallback(async () => {
@@ -56,13 +84,15 @@ export default function Home() {
       setBuckets(data.buckets);
       setOccupancy(data.occupancy);
       setTotalLinks(data.size);
+      setLoadError(null);
     } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : 'Erro ao carregar os dados.'
-      );
+      setLoadError({
+        type: 'error',
+        text:
+          error instanceof Error ? error.message : 'Erro ao carregar os dados.',
+      });
     }
   }, []);
-
 
   useEffect(() => {
     let cancelled = false;
@@ -91,9 +121,13 @@ export default function Home() {
       .catch((error: unknown) => {
         if (cancelled) return;
 
-        setMessage(
-          error instanceof Error ? error.message : 'Erro ao carregar os dados.'
-        );
+        setLoadError({
+          type: 'error',
+          text:
+            error instanceof Error
+              ? error.message
+              : 'Erro ao carregar os dados.',
+        });
       });
 
     return () => {
@@ -105,8 +139,14 @@ export default function Home() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
+    setCreateFeedback(null);
+
+    if (!url.trim()) {
+      setCreateFeedback({ type: 'error', text: 'Informe uma URL.' });
+      return;
+    }
+
     setLoading(true);
-    setMessage('');
 
     try {
       const response = await fetch('/api/links', {
@@ -124,41 +164,80 @@ export default function Home() {
       }
 
       setUrl('');
-      setSearchCode('');
-      setSearchResult(null);
-      setSearchMessage('');
-
-      setMessage(`Link cadastrado com sucesso! Código: ${data.link.shortCode}`);
+      setCreateFeedback({
+        type: 'success',
+        text: `Link cadastrado com sucesso! Código: ${data.link.shortCode}`,
+      });
 
       await loadData();
     } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : 'Erro ao cadastrar o link.'
-      );
+      setCreateFeedback({
+        type: 'error',
+        text:
+          error instanceof Error ? error.message : 'Erro ao cadastrar o link.',
+      });
     } finally {
       setLoading(false);
     }
   }
 
   // Pesquisa um link pelo código curto.
-  function handleSearch(event: FormEvent<HTMLFormElement>) {
+  async function handleSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     const code = searchCode.trim();
 
-    const result = links.find((link) => link.shortCode === code);
+    setSearchResult(null);
+    setSearchFeedback(null);
 
-    if (result) {
-      setSearchResult(result);
-      setSearchMessage('Link encontrado com sucesso!');
-    } else {
-      setSearchResult(null);
-      setSearchMessage('Nenhum link foi encontrado para esse código.');
+    if (!code) {
+      setSearchFeedback({ type: 'error', text: 'Informe o código do link.' });
+      return;
+    }
+
+    setSearching(true);
+    try {
+      const response = await fetch(
+        `/api/links?code=${encodeURIComponent(code)}`,
+        {
+          cache: 'no-store',
+        }
+      );
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Não foi possível consultar o link.');
+      }
+
+      const link: ApiLink = data.link;
+      setSearchResult({ ...link, createdAt: new Date(link.createdAt) });
+      setSearchFeedback({
+        type: 'success',
+        text: 'Link encontrado com sucesso!',
+      });
+    } catch (error) {
+      setSearchFeedback({
+        type: 'error',
+        text:
+          error instanceof Error ? error.message : 'Erro ao consultar o link.',
+      });
+    } finally {
+      setSearching(false);
     }
   }
 
   // Remove um link pela API.
-  async function handleRemove(code: string) {
+  async function handleRemove(code: string, source: 'form' | 'list') {
+    const setFeedback = source === 'form' ? setRemoveFeedback : setListFeedback;
+    setFeedback(null);
+    code = code.trim();
+
+    if (!code) {
+      setFeedback({ type: 'error', text: 'Informe o código do link.' });
+      return;
+    }
+
+    setRemoving(true);
     try {
       const response = await fetch(
         `/api/links?code=${encodeURIComponent(code)}`,
@@ -175,17 +254,33 @@ export default function Home() {
 
       if (searchResult?.shortCode === code) {
         setSearchResult(null);
-        setSearchMessage('O link pesquisado foi removido.');
+        setSearchFeedback({
+          type: 'error',
+          text: 'O link pesquisado foi removido.',
+        });
       }
 
-      setMessage(`O link ${code} foi removido com sucesso!`);
+      if (source === 'form') setRemoveCode('');
+      setFeedback({
+        type: 'success',
+        text: `O link ${code} foi removido com sucesso!`,
+      });
 
       await loadData();
     } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : 'Erro ao remover o link.'
-      );
+      setFeedback({
+        type: 'error',
+        text:
+          error instanceof Error ? error.message : 'Erro ao remover o link.',
+      });
+    } finally {
+      setRemoving(false);
     }
+  }
+
+  function handleRemoveSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void handleRemove(removeCode, 'form');
   }
 
   // Copia o endereço completo do link encurtado.
@@ -195,9 +290,15 @@ export default function Home() {
 
       await navigator.clipboard.writeText(shortUrl);
 
-      setMessage(`Endereço ${shortUrl} copiado!`);
+      setListFeedback({
+        type: 'success',
+        text: `Endereço ${shortUrl} copiado!`,
+      });
     } catch {
-      setMessage('Não foi possível copiar automaticamente o endereço.');
+      setListFeedback({
+        type: 'error',
+        text: 'Não foi possível copiar automaticamente o endereço.',
+      });
     }
   }
 
@@ -225,6 +326,8 @@ export default function Home() {
           </p>
         </header>
 
+        <FeedbackMessage feedback={loadError} />
+
         <section className="mb-8 rounded-2xl border border-slate-800 bg-slate-900 p-6">
           <h2 className="mb-2 text-xl font-semibold">Encurte seu link</h2>
 
@@ -235,9 +338,11 @@ export default function Home() {
           <form
             onSubmit={handleSubmit}
             className="flex flex-col gap-3 sm:flex-row"
+            noValidate
           >
             <input
               type="url"
+              aria-label="URL original"
               value={url}
               onChange={(event) => setUrl(event.target.value)}
               placeholder="https://www.exemplo.com.br"
@@ -254,9 +359,7 @@ export default function Home() {
             </button>
           </form>
 
-          {message && (
-            <p className="mt-4 break-all text-sm text-blue-300">{message}</p>
-          )}
+          <FeedbackMessage feedback={createFeedback} />
         </section>
 
         <section className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -284,8 +387,10 @@ export default function Home() {
           <form
             onSubmit={handleSearch}
             className="flex flex-col gap-3 sm:flex-row"
+            noValidate
           >
             <input
+              aria-label="Código para consultar"
               value={searchCode}
               onChange={(event) => setSearchCode(event.target.value)}
               placeholder="Digite o código curto"
@@ -295,26 +400,53 @@ export default function Home() {
 
             <button
               type="submit"
-              className="rounded-lg bg-slate-700 px-6 py-3 font-semibold hover:bg-slate-600"
+              disabled={searching}
+              className="rounded-lg bg-slate-700 px-6 py-3 font-semibold hover:bg-slate-600 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Pesquisar
+              {searching ? 'Pesquisando...' : 'Pesquisar'}
             </button>
           </form>
 
-          {searchMessage && (
+          <FeedbackMessage feedback={searchFeedback} />
+          {searchResult && (
             <div className="mt-4 rounded-lg bg-slate-950 p-4">
-              <p className="text-sm text-blue-300">{searchMessage}</p>
-
-              {searchResult && (
-                <div className="mt-2 break-all text-sm">
-                  <strong>Código:</strong> {searchResult.shortCode}
-                  <p className="mt-2">
-                    <strong>URL original:</strong> {searchResult.originalUrl}
-                  </p>
-                </div>
-              )}
+              <div className="break-all text-sm">
+                <strong>Código:</strong> {searchResult.shortCode}
+                <p className="mt-2">
+                  <strong>URL original:</strong> {searchResult.originalUrl}
+                </p>
+              </div>
             </div>
           )}
+        </section>
+
+        <section className="mb-8 rounded-2xl border border-slate-800 bg-slate-900 p-6">
+          <h2 className="mb-2 text-xl font-semibold">Remover link</h2>
+          <p className="mb-5 text-sm text-slate-400">
+            Informe o código curto do link que deseja remover.
+          </p>
+          <form
+            onSubmit={handleRemoveSubmit}
+            className="flex flex-col gap-3 sm:flex-row"
+            noValidate
+          >
+            <input
+              aria-label="Código para remover"
+              value={removeCode}
+              onChange={(event) => setRemoveCode(event.target.value)}
+              placeholder="Digite o código curto"
+              className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-4 py-3 outline-none focus:border-blue-500"
+              required
+            />
+            <button
+              type="submit"
+              disabled={removing}
+              className="rounded-lg bg-red-600 px-6 py-3 font-semibold hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {removing ? 'Removendo...' : 'Remover link'}
+            </button>
+          </form>
+          <FeedbackMessage feedback={removeFeedback} />
         </section>
 
         <section className="mb-8 rounded-2xl border border-slate-800 bg-slate-900 p-6">
@@ -325,6 +457,8 @@ export default function Home() {
                 Registros armazenados na HashTable.
               </p>
             </div>
+
+            <FeedbackMessage feedback={listFeedback} />
 
             <span className="rounded-full bg-blue-500/10 px-3 py-1 text-sm text-blue-300">
               {links.length} registros
@@ -371,8 +505,9 @@ export default function Home() {
 
                     <button
                       type="button"
-                      onClick={() => handleRemove(link.shortCode)}
-                      className="rounded-lg bg-red-600/20 px-3 py-2 text-sm text-red-300 hover:bg-red-600/30"
+                      onClick={() => handleRemove(link.shortCode, 'list')}
+                      disabled={removing}
+                      className="rounded-lg bg-red-600/20 px-3 py-2 text-sm text-red-300 hover:bg-red-600/30 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       Remover
                     </button>
